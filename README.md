@@ -125,6 +125,13 @@ npm --prefix frontend run lint
 
 Open **Readiness check** in the resume editor. The deterministic 100-point rubric evaluates draft completeness, gives the exact points per check, and compares recognized target-job technical terms against listed skills and project/experience references. It works without Gemini and reflects unsaved edits. It is not an ATS certification, skill verification, or prediction of hiring success.
 
+## Evidence integrity and practice roadmap
+
+- Fresh knowledge-graph extractions audit quoted passages against the correct resume or job-description source. Invented passages, unsupported named entities and unsupported relationship citations are excluded. Text-grounded claims are still self-reported; only separate application-collected evidence may receive verification labels. Literal matching cannot establish truth, semantic entailment or negation.
+- Public GitHub metadata enrichment rejects private repository responses even with a configured token. Repository existence is not proof of individual authorship or contribution.
+- Rebuild older graphs to apply extraction safeguards; rebuilding can replace previously synced simulation evidence, so retain session history and re-sync where appropriate.
+- The Practice Plan now provides prioritized study, small project and simulation milestones and scopes simulation history to the selected resume. Errors are distinguished from an empty gap report. Estimated durations are suggestions.
+
 ## Request quotas and CI
 
 - Default quotas per process: 300 API requests/minute per IP, 15 combined login/register attempts/15 minutes per IP, and 30 expensive requests/minute per authenticated user. Limits are configurable via the example environment files.
