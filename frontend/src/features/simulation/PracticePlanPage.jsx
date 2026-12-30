@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { buildPracticeRoadmap, completedForResume } from "../../lib/practiceRoadmap.mjs";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Award, BookOpen, CheckCircle2, ChevronRight, Flame,
@@ -15,42 +16,51 @@ export default function PracticePlanPage() {
   const [sessions, setSessions] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  const [error, setError] = useState("");
   useEffect(() => {
-    Promise.all([
-      api.get("/resumes"),
-      api.get("/simulations"),
-    ])
-      .then(([resumesRes, simRes]) => {
-        const rList = resumesRes.data.resumes || [];
-        setResumes(rList);
-        setSessions(simRes.data.sessions || []);
-
-        if (rList.length > 0) {
-          setSelectedResumeId(rList[0]._id);
-          fetchGaps(rList[0]._id);
-        } else {
-          setLoading(false);
-        }
-      })
-      .catch(() => setLoading(false));
+    let active = true;
+    api.get("/resumes").then(({ data }) => {
+      if (!active) return;
+      const list = data.resumes || [];
+      setResumes(list);
+      setSelectedResumeId(list[0]?._id || "");
+      if (!list.length) setLoading(false);
+    }).catch(() => {
+      if (active) { setError("Could not load resumes. Please refresh."); setLoading(false); }
+    });
+    return () => { active = false; };
   }, []);
 
-  const fetchGaps = (resumeId) => {
+  useEffect(() => {
+    if (!selectedResumeId) return;
+    const abort = new AbortController();
     setLoading(true);
-    api.get(`/graph/resume/${resumeId}/analysis`)
-      .then(({ data }) => {
-        setGaps(data.analysis?.gaps || []);
-      })
-      .catch(() => setGaps([]))
-      .finally(() => setLoading(false));
-  };
+    setError("");
+    setGaps([]);
+    setSessions([]);
+    Promise.all([
+      api.get(`/graph/resume/${selectedResumeId}/analysis`, { signal: abort.signal }),
+      api.get("/simulations", { params: { resumeId: selectedResumeId }, signal: abort.signal }),
+    ]).then(([graph, sim]) => {
+      if (abort.signal.aborted) return;
+      setGaps(graph.data.analysis?.gaps || []);
+      setSessions(sim.data.sessions || []);
+    }).catch(() => {
+      if (!abort.signal.aborted) setError("Could not load this resume's practice data. Please refresh.");
+    }).finally(() => {
+      if (!abort.signal.aborted) setLoading(false);
+    });
+    return () => abort.abort();
+  }, [selectedResumeId]);
 
-  const handleResumeChange = (newId) => {
+  const handleResumeChange = newId => {
+    setLoading(true);
+    setGaps([]);
+    setSessions([]);
     setSelectedResumeId(newId);
-    fetchGaps(newId);
   };
-
-  const completedSessions = sessions.filter(s => s.status === "completed" && s.finalReport?.overallScore);
+  const completedSessions = useMemo(() => completedForResume(sessions, selectedResumeId), [sessions, selectedResumeId]);
+  const roadmap = useMemo(() => buildPracticeRoadmap(gaps, sessions, selectedResumeId), [gaps, sessions, selectedResumeId]);
 
   return (
     <div className="page-wrap sim-page-layout">
@@ -62,7 +72,7 @@ export default function PracticePlanPage() {
           </span>
           <h1>Personalized <em>Practice Roadmap</em></h1>
           <p>
-            Targeted drills generated from your Knowledge Graph competency gaps and empirical simulation outcomes.
+            Targeted drills from your selected resume’s competency gaps and AI-evaluated practice history.
           </p>
         </div>
 
@@ -79,6 +89,7 @@ export default function PracticePlanPage() {
         )}
       </header>
 
+      {error && <div className="alert alert-error" role="alert">{error}</div>}
       {/* Overview Cards */}
       <div className="stats-grid">
         <Gsap3DCard className="stat-card">
@@ -94,9 +105,9 @@ export default function PracticePlanPage() {
           <div className="stat-icon teal">
             <Award size={22} />
           </div>
-          <span>Simulations Verified</span>
+          <span>Completed simulations</span>
           <b>{completedSessions.length}</b>
-          <small>Observed hands-on performances</small>
+          <small>AI-evaluated practice sessions</small>
         </Gsap3DCard>
 
         <Gsap3DCard className="stat-card">
@@ -127,17 +138,17 @@ export default function PracticePlanPage() {
           <div className="app-loading" style={{ height: "200px" }}>
             <span className="spinner" /> Analyzing gaps…
           </div>
-        ) : gaps.length === 0 ? (
+        ) : error ? <p className="muted">Practice recommendations are unavailable.</p> : !selectedResumeId ? <p className="muted">Create a resume to generate a practice roadmap.</p> : roadmap.length === 0 ? (
           <div style={{ padding: "30px", background: "var(--clay-card-bg)", borderRadius: "20px", border: "1px solid var(--clay-card-border)", textAlign: "center" }}>
             <CheckCircle2 size={36} color="#059669" style={{ margin: "0 auto 10px" }} />
-            <h3 style={{ margin: "0 0 4px", fontSize: "17px", color: "var(--ink-primary)" }}>All Competencies Well-Grounded!</h3>
+            <h3 style={{ margin: "0 0 4px", fontSize: "17px", color: "var(--ink-primary)" }}>No gaps detected</h3>
             <p style={{ margin: 0, fontSize: "13px", color: "var(--ink-secondary)" }}>
-              No critical gaps detected. You can still practice any skill in the Simulation Studio anytime.
+              No gaps were returned for this graph. This is not proof that all competencies are verified.
             </p>
           </div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: "14px", marginTop: "14px" }}>
-            {gaps.map((gap) => (
+            {roadmap.map((gap) => (
               <Gsap3DCard key={gap.id} className="clay-panel-card" style={{ padding: "20px 24px" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "14px" }}>
                   <div>
@@ -165,6 +176,10 @@ export default function PracticePlanPage() {
                     <Play size={15} /> Practice Drill <span>↗</span>
                   </button>
                 </div>
+              <div style={{ marginTop: 16 }}><p className="field-hint">{gap.attempts ? `${gap.attempts} completed practice attempt(s) · latest score ${gap.lastScore}/100` : "No completed practice attempts for this competency yet"}</p>
+                  <ol style={{ paddingLeft: 20, display: "grid", gap: 8 }}>
+                    {gap.steps.map(step => <li key={step.title}><b>{step.title} · {step.minutes} min</b> — {step.task}</li>)}
+                  </ol></div>
               </Gsap3DCard>
             ))}
           </div>
@@ -176,8 +191,8 @@ export default function PracticePlanPage() {
         <section style={{ marginTop: "28px" }}>
           <div className="section-heading">
             <div>
-              <span className="eyebrow" style={{ color: "#059669" }}>EMPIRICAL PROOF</span>
-              <h2>Verified Simulation Performances</h2>
+              <span className="eyebrow" style={{ color: "#059669" }}>PRACTICE HISTORY</span>
+              <h2>Completed simulation performances</h2>
             </div>
           </div>
 
@@ -185,7 +200,7 @@ export default function PracticePlanPage() {
             {completedSessions.map(cs => (
               <div
                 key={cs._id}
-                onClick={() => navigate(`/simulations?sessionId=${cs._id}`)}
+                onClick={() => navigate(`/simulations/${cs._id}`)}
                 style={{
                   background: "var(--clay-card-bg)",
                   border: "1px solid var(--clay-card-border)",
@@ -200,7 +215,7 @@ export default function PracticePlanPage() {
               >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <span className="sim-badge teal" style={{ fontSize: "11px", padding: "3px 8px" }}>
-                    Verified · {cs.difficulty}
+                    Completed · {cs.difficulty}
                   </span>
                   <b style={{ fontSize: "18px", color: "var(--clay-teal)" }}>
                     {cs.finalReport.overallScore}/100

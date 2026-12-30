@@ -73,7 +73,7 @@ async function fetchUserPublicRepos(username) {
     const repos = await response.json();
     if (!Array.isArray(repos)) return [];
 
-    const results = repos.slice(0, 5).map(data => ({
+    const results = repos.filter(data => data && data.private === false).slice(0, 5).map(data => ({
       owner: data.owner?.login || username,
       repo: data.name,
       url: data.html_url || `https://github.com/${data.owner?.login || username}/${data.name}`,
@@ -126,6 +126,8 @@ async function fetchPublicRepoInfo(owner, repo) {
     }
 
     const data = await response.json();
+    // A configured token may have private repository access. Never enrich private data.
+    if (data.private !== false) return { notFound: true, isPublic: false };
     const result = {
       owner: data.owner?.login || owner,
       repo: data.name || repo,
@@ -201,11 +203,11 @@ async function enrichGraphWithPublicData(knowledgeGraph, sourceText = "", custom
 
   for (const target of targets.slice(0, 5)) { // Limit to 5 repos per resume to be polite with rate limits
     const info = await fetchPublicRepoInfo(target.owner, target.repo);
-    if (!info || info.notFound || info.error || info.rateLimited) continue;
+    if (!info || info.notFound || info.error || info.rateLimited || info.isPublic !== true) continue;
 
     // Find or create repo node
     let repoNode = knowledgeGraph.nodes.find(
-      n => n.type === "Repository" && (n.label.includes(target.repo) || n.properties?.repo === target.repo)
+      n => n.type === "Repository" && (n.label.toLowerCase() === `${target.owner}/${target.repo}`.toLowerCase() || (String(n.properties?.owner || "").toLowerCase() === target.owner.toLowerCase() && String(n.properties?.repo || "").toLowerCase() === target.repo.toLowerCase()))
     );
 
     if (!repoNode) {
@@ -300,9 +302,9 @@ async function enrichGraphWithPublicData(knowledgeGraph, sourceText = "", custom
           target: repoNode.id,
           type: "REPOSITORY_CONTAINS_EVIDENCE",
           weight: 0.85,
-          metadata: { verifiedPublicRepo: true },
+          metadata: { verifiedPublicRepo: true, contributionVerified: false },
           provenance: {
-            sourcePassage: `Candidate's declared public repository`,
+            sourcePassage: `Public repository associated by the supplied link or username; candidate contribution is not verified`,
             timestamp: new Date(),
           },
         });

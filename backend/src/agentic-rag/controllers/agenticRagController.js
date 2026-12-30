@@ -1,73 +1,72 @@
 const crypto = require('node:crypto');
-const { PDFParse } = require('pdf-parse');
+const { extractPdfText } = require('../../services/pdf.service');
 const { indexDocument } = require('../services/vectorStore');
 const { runAgent } = require('../services/agent');
 
 async function ingest(req, res) {
+  if (!req.user?.id) return res.status(401).json({ error: 'Authentication required' });
   try {
+    // Manual documents always receive a server-generated ID. Clients cannot
+    // replace a resume index or claim another user's identity.
+    if (req.body?.documentId != null || req.body?.ownerId != null) {
+      return res.status(400).json({ error: 'Document and owner IDs are assigned by the server' });
+    }
     let text = req.body?.text || '';
     let source = req.body?.source || 'manual-text';
-
     if (req.file) {
-      if (req.file.mimetype !== 'application/pdf') {
-        return res.status(400).json({ error: 'Only PDF files are supported by this endpoint' });
+      if (req.file.mimetype !== 'application/pdf' ||
+          req.file.buffer.subarray(0, 5).toString() !== '%PDF-') {
+        return res.status(400).json({ error: 'Only valid PDF files are supported' });
       }
-
-      // pdf-parse v2 uses new PDFParse({ data })
-      const parser = new PDFParse({ data: req.file.buffer });
-      const parsed = await parser.getText();
-      text = parsed.text || '';
+      text = await extractPdfText(req.file.buffer);
       source = req.file.originalname || 'uploaded.pdf';
     }
-
-    if (!text.trim()) {
-      return res.status(400).json({ error: 'Provide text or a PDF file' });
+    if (typeof text !== 'string' || !text.trim() || text.length > 50000) {
+      return res.status(400).json({ error: 'Provide text or a PDF with at most 50,000 characters' });
     }
-
-    const documentId = req.body?.documentId || crypto.randomUUID();
-    const ownerId = req.user?.id || req.user?._id || req.body?.ownerId || null;
-
+    if (typeof source !== 'string' || !source.trim() || source.length > 255) {
+      return res.status(400).json({ error: 'Invalid source name' });
+    }
     const result = await indexDocument({
-      documentId,
-      ownerId: ownerId ? String(ownerId) : null,
+      documentId: crypto.randomUUID(),
+      ownerId: String(req.user.id),
       source,
       text,
-      metadata: req.body?.metadata || {},
     });
-
     return res.status(201).json(result);
-  } catch (error) {
-    console.error('RAG ingest error:', error);
-    return res.status(500).json({
-      error: error.message || 'Failed to index document',
-    });
+  } catch {
+    return res.status(500).json({ error: 'Failed to index document' });
   }
 }
 
 async function query(req, res) {
+  if (!req.user?.id) return res.status(401).json({ error: 'Authentication required' });
   try {
-    const question = String(req.body?.query || req.body?.question || '').trim();
-    if (!question) {
-      return res.status(400).json({ error: 'query is required' });
+    const question = req.body?.query ?? req.body?.question;
+    if (typeof question !== 'string' || !question.trim() || question.length > 4000) {
+      return res.status(400).json({ error: 'Provide a query of 1–4,000 characters' });
     }
-
-    const ownerId = req.user?.id || req.user?._id || req.body?.ownerId || null;
-    const documentId = req.body?.documentId || req.body?.resumeId || null;
-    const history = Array.isArray(req.body?.history) ? req.body.history : [];
-
+    if (req.body?.ownerId != null) {
+      return res.status(400).json({ error: 'Owner ID is assigned by the server' });
+    }
+    const documentId = req.body?.documentId ?? req.body?.resumeId ?? null;
+    if (documentId !== null &&
+        (typeof documentId !== 'string' || !documentId.trim() || documentId.length > 128)) {
+      return res.status(400).json({ error: 'Invalid document identifier' });
+    }
+    const history = Array.isArray(req.body?.history) ? req.body.history.slice(-6)
+      .filter(item => item && ['user', 'assistant'].includes(item.role) &&
+        typeof item.content === 'string')
+      .map(item => ({ role: item.role, content: item.content.slice(0, 1000) })) : [];
     const result = await runAgent({
-      query: question,
-      ownerId: ownerId ? String(ownerId) : null,
-      documentId: documentId ? String(documentId) : null,
+      query: question.trim(),
+      ownerId: String(req.user.id),
+      documentId,
       history,
     });
-
     return res.status(200).json(result);
-  } catch (error) {
-    console.error('Agentic RAG error:', error);
-    return res.status(500).json({
-      error: error.message || 'Agentic RAG query failed',
-    });
+  } catch {
+    return res.status(500).json({ error: 'Agentic RAG query failed' });
   }
 }
 

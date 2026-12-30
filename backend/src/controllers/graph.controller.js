@@ -25,7 +25,7 @@ async function getOrCreateGraph(resume, userId, customJobDesc = "") {
   const jobDesc = customJobDesc || resume.jobDescription || "";
 
   const extracted = await extractKnowledgeGraph({
-    resumeText: sourceText || "Software Engineer",
+    resumeText: sourceText,
     resumeContent: resume.content,
     jobDescription: jobDesc,
   });
@@ -81,10 +81,10 @@ async function rebuildGraph(req, res, next) {
       resume.sourceText,
     ].filter(Boolean).join("\n\n");
 
-    const jobDesc = (req.body && req.body.jobDescription) ? req.body.jobDescription : (resume.jobDescription || "");
+    const jobDesc = typeof req.body?.jobDescription === "string" ? req.body.jobDescription.slice(0, 10000) : (resume.jobDescription || "");
 
     const extracted = await extractKnowledgeGraph({
-      resumeText: sourceText || "Software Engineer",
+      resumeText: sourceText,
       resumeContent: resume.content,
       jobDescription: jobDesc,
     });

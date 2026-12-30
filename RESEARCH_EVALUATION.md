@@ -43,7 +43,9 @@ We evaluate 4 distinct paradigms under identical conditions:
 - **Inference Latency (ms):** Mean and p95 latency per resume extraction and query.
 - **Inference Cost ($/candidate):** API and token overhead per evaluation.
 
-### 1.5 Protocol Execution & Experimental Matrix
+### 1.5 Proposed Experimental Matrix
+
+The following figures are illustrative hypotheses/targets, not measured results. No completed benchmark dataset, execution logs, or independently validated metrics are supplied in this repository. Replace them with reproducible measurements and uncertainty intervals after running the evaluation.
 | Method | Evidence Precision | Recall@5 | Inter-Reviewer Agreement | Latency (p95) | Model Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **1. Keyword Match (BM25)** | Baseline | Low | $\kappa = 0.61$ | $< 5\text{ms}$ | Fully Deterministic |

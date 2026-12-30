@@ -1,4 +1,5 @@
 const { generateJson } = require("../gemini.service");
+const { groundExtractedGraph } = require("./evidenceGrounding.service");
 
 function slugify(text) {
   return String(text || "")
@@ -18,7 +19,7 @@ Analyze the following resume and target job description to construct an EVIDENCE
 CRITICAL RULES:
 1. Ground every extracted entity and claim in the actual source text.
 2. DO NOT invent collaborators, project metrics, revenue figures, or unmentioned achievements.
-3. For every extracted claim or skill, extract the verbatim or near-verbatim "sourcePassage" from the resume as provenance evidence.
+3. For every extracted claim or skill, extract an exact verbatim "sourcePassage" from the correct source. Do not output verified statuses, repo verification or simulation verification. The source is self-reported; all relationships are inferred.
 4. If a public repository URL (e.g. github.com/username/project) or portfolio link is mentioned, create a Repository node.
 5. Identify target job requirements from the job description (if provided). Mark whether the candidate provides evidence for them.
 
@@ -45,7 +46,7 @@ EDGE TYPES TO ESTABLISH:
 Return a strictly valid JSON object matching this schema:
 {
   "targetRole": "Extracted target title or candidate's primary domain",
-  "summary": "2-3 sentence overview of the candidate's verified graph coverage and gaps",
+  "summary": "2-3 sentence overview of the candidate's source-backed graph coverage and gaps",
   "nodes": [
     {
       "id": "unique-id (e.g., cand-1, skill-react, proj-ecommerce, req-distributed-systems)",
@@ -350,7 +351,7 @@ function buildHeuristicGraph(resumeContent, resumeText = "", jobDescription = ""
       properties: {},
       provenance: {
         sourceDocument: "resume",
-        sourcePassage: `Skill listed in candidate profile: ${clean}`,
+        sourcePassage: clean,
         evidenceStatus: "claimed",
       },
     });
@@ -371,7 +372,7 @@ function buildHeuristicGraph(resumeContent, resumeText = "", jobDescription = ""
   projects.forEach((proj, idx) => {
     const title = proj.title || proj.name || `Project ${idx + 1}`;
     const projId = `proj-${slugify(title) || idx}`;
-    const desc = proj.description || (Array.isArray(proj.highlights) ? proj.highlights.join(" ") : "");
+    const desc = proj.description || (Array.isArray(proj.bullets) ? proj.bullets.find(Boolean) : "") || (Array.isArray(proj.highlights) ? proj.highlights.find(Boolean) : "") || "";
 
     addNode({
       id: projId,
@@ -383,7 +384,7 @@ function buildHeuristicGraph(resumeContent, resumeText = "", jobDescription = ""
       properties: { description: desc.slice(0, 200) },
       provenance: {
         sourceDocument: "resume",
-        sourcePassage: (desc || title).slice(0, 300),
+        sourcePassage: title,
         evidenceStatus: "verified",
       },
     });
@@ -417,7 +418,7 @@ function buildHeuristicGraph(resumeContent, resumeText = "", jobDescription = ""
         properties: {},
         provenance: {
           sourceDocument: "resume",
-          sourcePassage: `Used in project: ${title}`,
+          sourcePassage: cleanT,
           evidenceStatus: "verified",
         },
       });
@@ -429,7 +430,7 @@ function buildHeuristicGraph(resumeContent, resumeText = "", jobDescription = ""
         type: "PROJECT_USES_TECHNOLOGY",
         weight: 0.9,
         metadata: { reason: "Technology leveraged in project implementation" },
-        provenance: { sourcePassage: `${title} utilizes ${cleanT}` },
+        provenance: { sourcePassage: cleanT },
       });
     });
 
@@ -479,7 +480,7 @@ function buildHeuristicGraph(resumeContent, resumeText = "", jobDescription = ""
       properties: { role, duration: job.duration || job.dates || "" },
       provenance: {
         sourceDocument: "resume",
-        sourcePassage: `${role} at ${company}`,
+        sourcePassage: company,
         evidenceStatus: "verified",
       },
     });
@@ -491,7 +492,7 @@ function buildHeuristicGraph(resumeContent, resumeText = "", jobDescription = ""
       type: "EMPLOYER_ASSOCIATED_WITH_ROLE",
       weight: 1.0,
       metadata: { reason: "Candidate employment tenure" },
-      provenance: { sourcePassage: `${role} at ${company}` },
+      provenance: { sourcePassage: company },
     });
   });
 
@@ -604,13 +605,13 @@ async function extractKnowledgeGraph({ resumeText, resumeContent, jobDescription
     const prompt = buildExtractionPrompt(resumeText, jobDescription);
     const rawResult = await generateJson(prompt);
     if (rawResult && Array.isArray(rawResult.nodes) && rawResult.nodes.length > 0) {
-      return normalizeGraph(rawResult, candidateName);
+      return groundExtractedGraph(normalizeGraph(rawResult, candidateName), { resumeText, jobDescription, candidateName });
     }
     throw new Error("AI extraction returned empty nodes structure.");
   } catch (err) {
-    console.warn("AI extraction fallback triggered:", err.message);
+    console.warn("AI extraction fallback triggered");
     const heuristicGraph = buildHeuristicGraph(resumeContent, resumeText, jobDescription);
-    return normalizeGraph(heuristicGraph, candidateName);
+    return groundExtractedGraph(normalizeGraph(heuristicGraph, candidateName), { resumeText, jobDescription, candidateName });
   }
 }
 

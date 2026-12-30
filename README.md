@@ -23,7 +23,7 @@ A full-stack starter project built around the supplied React/Vite frontend and E
 
 ## Requirements
 
-- Node.js 20+ recommended
+- Node.js 24 LTS recommended
 - MongoDB running locally or a MongoDB connection string
 - A Google Gemini API key for AI analysis and chat
 - Puppeteer may need system libraries on Linux hosts; use a compatible deployment image.
@@ -85,6 +85,8 @@ npm --prefix frontend run lint
 | GET | `/api/resumes/:id/export.pdf` | Yes | Export PDF |
 | DELETE | `/api/resumes/:id` | Yes | Delete resume |
 | POST | `/api/chat` | Yes | Body: `{ "resumeId": "...", "question": "...", "history": [] }` |
+| POST | `/api/rag/ingest` | Yes | Index a PDF or text; server assigns document and owner identifiers |
+| POST | `/api/rag/query` | Yes | Query only your indexed documents; optionally restrict to one document ID |
 | **Research A** | **Knowledge Graph** | | |
 | GET | `/api/graph/resume/:id` | Yes | Retrieve evidence-grounded knowledge graph |
 | POST | `/api/graph/resume/:id/rebuild` | Yes | Re-extract & normalize knowledge graph from resume |
@@ -109,8 +111,32 @@ npm --prefix frontend run lint
 - PDF text extraction only reads selectable text. Scanned/image-only PDFs need OCR, which this starter does not include.
 - The ATS score is an AI-generated heuristic, not a guarantee of passing any employer's ATS.
 - Gemini output can be inaccurate. Verify every suggested fact and never add untrue metrics or credentials.
-- RAG here is lightweight retrieval over chunks from each resume/job description, selected by lexical overlap and passed to Gemini as context. It is not a vector database implementation. For a production-scale corpus, use embeddings/vector search and access controls.
+- The agentic RAG engine uses Gemini embeddings with MongoDB Atlas Vector Search when configured, and owner-scoped exact cosine retrieval locally. Resume chat can fall back to lexical RAG when the agent fails. Configure Atlas filter fields for both `ownerId` and `documentId`.
 - No generated PDF or uploaded file is publicly hosted; export is streamed only after ownership checks.
+
+## Privacy and reliability
+
+- RAG ingestion and search require a valid, non-revoked session. Retrieval always restricts results to the signed-in owner; when a document ID is specified it applies both filters. An empty match never expands to other users or documents.
+- Legacy chunks without an owner are intentionally excluded from retrieval. Re-index affected resumes under the authenticated owner; review historical data and remove orphaned chunks after backing up the database.
+- Database startup fails closed when the configured database is unavailable. `ALLOW_IN_MEMORY_DB=true` enables a temporary development-only fallback; it is ignored in production.
+- Run `npm test` for backend regression tests. The RAG isolation unit tests use mocks and do not require external services; validate Atlas and authentication end-to-end before production deployment.
+
+## Live readiness review
+
+Open **Readiness check** in the resume editor. The deterministic 100-point rubric evaluates draft completeness, gives the exact points per check, and compares recognized target-job technical terms against listed skills and project/experience references. It works without Gemini and reflects unsaved edits. It is not an ATS certification, skill verification, or prediction of hiring success.
+
+## Evidence integrity and practice roadmap
+
+- Fresh knowledge-graph extractions audit quoted passages against the correct resume or job-description source. Invented passages, unsupported named entities and unsupported relationship citations are excluded. Text-grounded claims are still self-reported; only separate application-collected evidence may receive verification labels. Literal matching cannot establish truth, semantic entailment or negation.
+- Public GitHub metadata enrichment rejects private repository responses even with a configured token. Repository existence is not proof of individual authorship or contribution.
+- Rebuild older graphs to apply extraction safeguards; rebuilding can replace previously synced simulation evidence, so retain session history and re-sync where appropriate.
+- The Practice Plan now provides prioritized study, small project and simulation milestones and scopes simulation history to the selected resume. Errors are distinguished from an empty gap report. Estimated durations are suggestions.
+
+## Request quotas and CI
+
+- Default quotas per process: 300 API requests/minute per IP, 15 combined login/register attempts/15 minutes per IP, and 30 expensive requests/minute per authenticated user. Limits are configurable via the example environment files.
+- Rate-limited requests return HTTP 429 and a Retry-After header. Health checks are exempt. Configure only a known reverse-proxy hop count; a shared atomic rate-limit store and edge controls are needed before running multiple instances or facing hostile traffic.
+- Run backend tests with `npm --prefix backend test` and frontend deterministic tests with `node --test frontend/tests/*.test.mjs`. The GitHub Actions workflow runs both suites and builds the frontend on push/PR.
 
 ## Troubleshooting
 

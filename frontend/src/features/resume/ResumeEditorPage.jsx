@@ -4,6 +4,7 @@ import { ArrowDownToLine, ArrowLeft, Check, ChevronDown, ChevronUp, MessageCircl
 import gsap from "gsap";
 import api from "../../lib/api";
 import ResumeChat from "./ResumeChat";
+import ReadinessReview from "./ReadinessReview";
 import Gsap3DCard from "../../components/effects/Gsap3DCard";
 
 const emptyContent = { fullName: "", email: "", phone: "", location: "", website: "", summary: "", skills: [], experience: [], education: [], projects: [], certifications: [] };
@@ -148,6 +149,7 @@ export default function ResumeEditorPage() {
       <div className="editor-tabs">
         <button className={tab === "content" ? "active" : ""} onClick={() => setTab("content")}>Resume editor</button>
         <button className={tab === "insights" ? "active" : ""} onClick={() => setTab("insights")}>AI insights {resume.analysis && <span className="tab-dot" />}</button>
+        <button className={tab === "readiness" ? "active" : ""} onClick={() => setTab("readiness")}>Readiness check</button>
         <button className={tab === "target" ? "active" : ""} onClick={() => setTab("target")}>Target role</button>
         <div className="tabs-spacer"></div>
         <Link to={`/resume/${id}/graph`} className="export-tab" style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "6px" }}>
@@ -174,6 +176,7 @@ export default function ResumeEditorPage() {
         <aside className="editor-aside"><Gsap3DCard maxTilt={8} className="aside-card score-card"><span className="eyebrow">RESUME SCORE</span><AnimatedScoreRing score={resume.analysis?.overallScore} /><p>{resume.analysis ? "A useful baseline. Focus on the highest-priority improvements first." : "Run an analysis to get personalized feedback."}</p><button className="button button-orange button-full" onClick={() => reanalyze(false)} disabled={analyzing || saving}><Sparkles size={15} /> {analyzing ? "Analyzing resume…" : (resume.analysis ? "Refresh analysis" : "Analyze resume")}</button></Gsap3DCard><div className="aside-card"><span className="eyebrow">QUICK CHECK</span><Checklist content={content} /></div><Gsap3DCard maxTilt={8} className="aside-card assistant-card"><div className="assistant-orb" style={{ overflow: "hidden", padding: 0 }}><img src="/clay-robot-mascot.png" alt="3D Mascot" style={{ width: "100%", height: "100%", objectFit: "contain" }} /></div><h3>3D AI Assistant</h3><p>Need stronger bullet points? Ask your 3D coach for grounded suggestions.</p><button className="text-link" onClick={() => setChatOpen(true)}>Open writing coach <ArrowRightIcon /></button></Gsap3DCard></aside>
       </div>}
       {tab === "insights" && <Insights analysis={resume.analysis} onAnalyze={() => reanalyze(false)} analyzing={analyzing} />}
+      {tab === "readiness" && <ReadinessReview content={content} jobDescription={jobDescription} onTargetRole={() => setTab("target")} />}
       {tab === "target" && <section className="editor-section target-panel"><div className="editor-section-heading"><div><span className="eyebrow">ROLE ALIGNMENT</span><h2>Job description</h2></div></div><p className="muted">Paste the role you're applying for. Analysis compares this description with your resume and suggests keywords to consider honestly.</p><textarea className="editor-textarea" value={jobDescription} onChange={e => { setJobDescription(e.target.value); setSaved(false); }} rows={12} maxLength={10000} placeholder="Paste the job description here…" /><div className="target-footer"><span className="field-hint">{jobDescription.length.toLocaleString()}/10,000 characters</span><button className="button button-primary" onClick={() => reanalyze(true)} disabled={analyzing || saving}><Sparkles size={15} /> {analyzing ? "Analyzing role alignment…" : "Analyze role alignment"}</button></div></section>}
       {chatOpen && <ResumeChat resumeId={id} onClose={() => setChatOpen(false)} />}
     </div>

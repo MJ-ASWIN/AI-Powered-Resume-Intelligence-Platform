@@ -15,7 +15,7 @@ async function chat(req, res, next) {
     if (!resume) return res.status(404).json({ message: "Resume not found." });
 
     // Ensure resume is indexed in Agentic RAG vector store
-    const chunkCount = await RagChunk.countDocuments({ documentId: String(resume._id) });
+    const chunkCount = await RagChunk.countDocuments({ documentId: String(resume._id), ownerId: String(req.user.id) });
     if (chunkCount === 0) {
       const fullText = [
         resume.sourceText,

@@ -14,7 +14,7 @@ async function listSessions(req, res, next) {
     if (req.query.resumeId) query.resume = req.query.resumeId;
 
     const sessions = await SimulationSession.find(query)
-      .select("competencyTarget scenarioType difficulty scenario.title status currentTurn finalReport createdAt")
+      .select("resume competencyTarget scenarioType difficulty scenario.title status currentTurn finalReport createdAt")
       .sort({ createdAt: -1 })
       .limit(30);
 
