@@ -3,12 +3,13 @@ const { embedText, embedTexts } = require('./gemini');
 const { chunkText } = require('./chunker');
 
 function cosineSimilarity(vecA, vecB) {
-  if (!vecA || !vecB || vecA.length === 0 || vecB.length === 0) return 0;
+  if (!vecA || !vecB || !vecA.length || vecA.length !== vecB.length) return 0;
   let dotProduct = 0;
   let normA = 0;
   let normB = 0;
-  const len = Math.min(vecA.length, vecB.length);
+  const len = vecA.length;
   for (let i = 0; i < len; i++) {
+    if (!Number.isFinite(vecA[i]) || !Number.isFinite(vecB[i])) return 0;
     dotProduct += vecA[i] * vecB[i];
     normA += vecA[i] * vecA[i];
     normB += vecB[i] * vecB[i];
@@ -17,7 +18,23 @@ function cosineSimilarity(vecA, vecB) {
   return dotProduct / (Math.sqrt(normA) * Math.sqrt(normB));
 }
 
-async function indexDocument({ documentId, ownerId = null, source, text, metadata = {} }) {
+function ownerScope(ownerId, documentId = null) {
+  if (typeof ownerId !== 'string' || !ownerId.trim()) {
+    throw new Error('Authenticated owner is required');
+  }
+  const filter = { ownerId };
+  if (documentId != null) {
+    if (typeof documentId !== 'string' || !documentId.trim()) {
+      throw new Error('Invalid document identifier');
+    }
+    filter.documentId = documentId;
+  }
+  return filter;
+}
+
+async function indexDocument({ documentId, ownerId, source, text, metadata = {} }) {
+  if (documentId == null) throw new Error('Document identifier is required');
+  const filter = ownerScope(ownerId, documentId);
   const chunks = chunkText(text, {
     size: Number(process.env.RAG_CHUNK_SIZE || 1200),
     overlap: Number(process.env.RAG_CHUNK_OVERLAP || 180),
@@ -31,11 +48,11 @@ async function indexDocument({ documentId, ownerId = null, source, text, metadat
     throw new Error('Embedding count does not match chunk count');
   }
 
-  await RagChunk.deleteMany({ documentId });
+  await RagChunk.deleteMany(filter);
 
   const docs = chunks.map((chunk, index) => ({
     documentId: String(documentId),
-    ownerId: ownerId ? String(ownerId) : null,
+    ownerId: filter.ownerId,
     source,
     chunkIndex: index,
     text: chunk,
@@ -48,11 +65,9 @@ async function indexDocument({ documentId, ownerId = null, source, text, metadat
   return { documentId, source, chunks: chunks.length };
 }
 
-async function vectorSearch({ query, ownerId = null, documentId = null, limit = 8 }) {
+async function vectorSearch({ query, ownerId, documentId = null, limit = 8 }) {
+  const filter = ownerScope(ownerId, documentId);
   const embedding = await embedText(query);
-  const filter = {};
-  if (ownerId) filter.ownerId = String(ownerId);
-  if (documentId) filter.documentId = String(documentId);
 
   // 1. Try Atlas $vectorSearch if available
   try {
@@ -64,9 +79,10 @@ async function vectorSearch({ query, ownerId = null, documentId = null, limit = 
           queryVector: embedding,
           numCandidates: Math.max(limit * 20, 100),
           limit,
-          ...(Object.keys(filter).length ? { filter } : {}),
+          filter,
         },
       },
+      { $match: filter },
       {
         $project: {
           _id: 1,
@@ -87,17 +103,8 @@ async function vectorSearch({ query, ownerId = null, documentId = null, limit = 
   }
 
   // 2. Exact Cosine Similarity fallback for local/in-memory MongoDB
-  const queryFilter = {};
-  if (documentId) queryFilter.documentId = String(documentId);
-  else if (ownerId) queryFilter.ownerId = String(ownerId);
-
-  const chunks = await RagChunk.find(queryFilter).lean();
-  if (!chunks.length && (documentId || ownerId)) {
-    // If filtered search returned nothing, check if there are chunks without documentId
-    const anyChunks = await RagChunk.find({}).limit(50).lean();
-    if (anyChunks.length) chunks.push(...anyChunks);
-  }
-
+  // Never broaden an empty result to other users or documents.
+  const chunks = await RagChunk.find(filter).lean();
   const scored = chunks.map((c) => ({
     _id: c._id,
     documentId: c.documentId,
