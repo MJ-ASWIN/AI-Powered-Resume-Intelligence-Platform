@@ -9,12 +9,21 @@ const graphRoutes = require("./routes/graph.routes");
 const simulationRoutes = require("./routes/simulation.routes");
 const { errorHandler, notFound } = require("./middleware/error.middleware");
 
+const { apiLimiter } = require("./middleware/rateLimit.middleware");
+
 const app = express();
 app.disable("x-powered-by");
+// Trust no proxy by default; set a validated hop count only behind a known proxy.
+if (process.env.TRUST_PROXY_HOPS) {
+  const hops = Number(process.env.TRUST_PROXY_HOPS);
+  if (!Number.isSafeInteger(hops) || hops < 0 || hops > 10) throw new Error("Invalid TRUST_PROXY_HOPS");
+  app.set("trust proxy", hops);
+}
 app.use(cors({
   origin: process.env.CLIENT_URL || "http://localhost:5173",
   credentials: true,
 }));
+app.use("/api", (req, res, next) => req.path === "/health" ? next() : apiLimiter(req, res, next));
 app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());

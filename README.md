@@ -121,6 +121,16 @@ npm --prefix frontend run lint
 - Database startup fails closed when the configured database is unavailable. `ALLOW_IN_MEMORY_DB=true` enables a temporary development-only fallback; it is ignored in production.
 - Run `npm test` for backend regression tests. The RAG isolation unit tests use mocks and do not require external services; validate Atlas and authentication end-to-end before production deployment.
 
+## Live readiness review
+
+Open **Readiness check** in the resume editor. The deterministic 100-point rubric evaluates draft completeness, gives the exact points per check, and compares recognized target-job technical terms against listed skills and project/experience references. It works without Gemini and reflects unsaved edits. It is not an ATS certification, skill verification, or prediction of hiring success.
+
+## Request quotas and CI
+
+- Default quotas per process: 300 API requests/minute per IP, 15 combined login/register attempts/15 minutes per IP, and 30 expensive requests/minute per authenticated user. Limits are configurable via the example environment files.
+- Rate-limited requests return HTTP 429 and a Retry-After header. Health checks are exempt. Configure only a known reverse-proxy hop count; a shared atomic rate-limit store and edge controls are needed before running multiple instances or facing hostile traffic.
+- Run backend tests with `npm --prefix backend test` and frontend deterministic tests with `node --test frontend/tests/*.test.mjs`. The GitHub Actions workflow runs both suites and builds the frontend on push/PR.
+
 ## Troubleshooting
 
 - **MongoDB connection error:** confirm MongoDB is running and `MONGODB_URI` is correct.

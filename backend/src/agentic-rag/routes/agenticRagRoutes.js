@@ -1,6 +1,7 @@
 const express = require('express');
 const multer = require('multer');
 const { requireAuth } = require('../../middleware/auth.middleware');
+const { aiLimiter } = require('../../middleware/rateLimit.middleware');
 const { ingest, query } = require('../controllers/agenticRagController');
 
 const router = express.Router();
@@ -13,7 +14,7 @@ const upload = multer({
 });
 
 router.use(requireAuth);
-router.post('/ingest', upload.single('file'), ingest);
-router.post('/query', query);
+router.post('/ingest', aiLimiter, upload.single('file'), ingest);
+router.post('/query', aiLimiter, query);
 
 module.exports = router;
